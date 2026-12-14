@@ -38,6 +38,8 @@ export const api = {
   transition: (id, body) =>
     req(`/tasks/${id}/transition`, { method: 'POST', body: JSON.stringify(body) }),
   updateTask: (id, body) => req(`/tasks/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  // Admin only, soft delete (hidden everywhere, history kept). Reason goes into the activity.
+  deleteTask: (id, reason) => req(`/tasks/${id}`, { method: 'DELETE', body: JSON.stringify(reason ? { reason } : {}) }),
   assignTask: (id, body) =>
     req(`/tasks/${id}/assign`, { method: 'POST', body: JSON.stringify(body) }),
   uploadFile: (id, body) => req(`/tasks/${id}/files`, { method: 'POST', body: JSON.stringify(body) }),
@@ -45,6 +47,9 @@ export const api = {
   deleteFile: (id, fileId) => req(`/tasks/${id}/files/${fileId}`, { method: 'DELETE' }),
   runAi: (id) => req(`/tasks/${id}/ai/analyze`, { method: 'POST' }),
   updateNotes: (id, body) => req(`/tasks/${id}/notes`, { method: 'PATCH', body: JSON.stringify(body) }),
+  // Alerts monitor: "I have seen this". Stored on the task's metadata, so the
+  // CRM and Printshop monitors show the same tick.
+  acknowledgeAlert: (id, ack) => req(`/tasks/${id}/acknowledge`, { method: 'POST', body: JSON.stringify({ ack }) }),
   addRecording: (id, body) => req(`/tasks/${id}/voice-notes`, { method: 'POST', body: JSON.stringify(body) }),
   deleteRecording: (id, noteId) => req(`/tasks/${id}/voice-notes/${noteId}`, { method: 'DELETE' }),
   comment: (id, text, audioData, audioTranscript) =>

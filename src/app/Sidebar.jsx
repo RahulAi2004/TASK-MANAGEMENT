@@ -1,6 +1,7 @@
 import { NavLink } from 'react-router-dom'
 import {
   LayoutGrid, LayoutDashboard, PieChart, FileStack, BarChart3, Users2, CheckCircle2, Ticket, Inbox, ListChecks,
+  BellRing,
 } from 'lucide-react'
 import { useAuth } from '../auth/AuthContext'
 import { t as tr } from '../i18n'
@@ -10,6 +11,7 @@ import { t as tr } from '../i18n'
 const NAV_BY_ROLE = {
   ADMIN: [
     { to: '/', label: 'Task Management', icon: LayoutGrid, end: true },
+    { to: '/alerts', label: 'Alerts & SLA', icon: BellRing },
     { to: '/overview', label: 'Overview', icon: PieChart },
     { to: '/workload', label: 'Team Workload', icon: Users2 },
     { to: '/templates', label: 'Task Templates', icon: FileStack },
@@ -17,16 +19,19 @@ const NAV_BY_ROLE = {
   ],
   SALES: [
     { to: '/all-tasks', label: 'Task Management', icon: LayoutGrid },
+    { to: '/alerts', label: 'Alerts & SLA', icon: BellRing },
     { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
     { to: '/approvals', label: 'Approvals', icon: CheckCircle2 },
   ],
   DESIGNER: [
     { to: '/all-tasks', label: 'Task Management', icon: LayoutGrid },
+    { to: '/alerts', label: 'Alerts & SLA', icon: BellRing },
     { to: '/', label: 'My Queue', icon: ListChecks, end: true },
     { to: '/submitted', label: 'Submitted', icon: Inbox },
   ],
   IT: [
     { to: '/all-tasks', label: 'Task Management', icon: LayoutGrid },
+    { to: '/alerts', label: 'Alerts & SLA', icon: BellRing },
     { to: '/', label: 'My Tickets', icon: Ticket, end: true },
   ],
 }

@@ -117,3 +117,104 @@ integrationRouter.post('/sla-alert', async (req, res) => {
   }
   res.json({ notified, task: task ? { id: task.id, taskNo: task.taskNo } : null, unmatched })
 })
+
+// ── Printshop Notifications page (12 Nov 2026) ───────────────────────────────
+// A notification there can become a task here. The task is the only copy: Printshop keeps
+// nothing but the notification's dedupe key, which rides on the task as metadata.sourceKey,
+// and reads the task's live state back through these routes.
+//   POST /api/integration/tasks-by-key  { keys: [...] } → { tasks: { key: link } }
+//   GET  /api/integration/people        who a task can be given to
+//   POST /api/integration/task          make the task for one notification (once per key)
+const SOURCE = '"sourceKey":'
+const readMeta = (m) => { try { return JSON.parse(m || '{}') } catch { return {} } }
+const linkOf = (t, now) => ({
+  id: t.id, taskNo: t.taskNo, title: t.title, status: t.status, priority: t.priority,
+  owner: t.assignedUser?.name || null, ownerEmail: t.assignedUser?.email || null, department: t.department?.name || null,
+  dueAt: t.dueAt, createdAt: t.createdAt, startedAt: t.startedAt, completedAt: t.completedAt,
+  removed: Boolean(t.deletedAt), sla: CLOSED.includes(t.status) || t.deletedAt ? 'normal' : slaState(t, now),
+})
+
+integrationRouter.post('/tasks-by-key', async (req, res) => {
+  const keys = Array.isArray(req.body?.keys) ? req.body.keys.filter((k) => typeof k === 'string' && k.length <= 300).slice(0, 2000) : []
+  if (!keys.length) return res.json({ tasks: {} })
+  const want = new Set(keys)
+  const rows = await db.task.findMany({
+    where: { metadata: { contains: SOURCE } },
+    include: { assignedUser: { select: { name: true, email: true } }, department: { select: { name: true } } },
+    orderBy: { createdAt: 'asc' },
+  })
+  const now = Date.now()
+  const out = {}
+  for (const t of rows) {
+    const key = readMeta(t.metadata).sourceKey
+    if (!want.has(key)) continue
+    // A live task wins over a deleted one; among equals the newest.
+    if (out[key] && !out[key].removed && t.deletedAt) continue
+    out[key] = linkOf(t, now)
+  }
+  res.json({ tasks: out })
+})
+
+// PrintShop Activities "Tasks completed" card (owner, 16 Nov 2026): the card counted status
+// moves made by a person, which are never recorded, so it always read 0. The real number
+// lives here. from/to are epoch milliseconds; deleted tasks do not count.
+integrationRouter.get('/completed-count', async (req, res) => {
+  const from = new Date(Number(req.query.from)), to = new Date(Number(req.query.to))
+  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || to <= from) return res.status(400).json({ error: 'from and to (epoch ms) are required' })
+  const count = await db.task.count({ where: { deletedAt: null, status: 'Completed', completedAt: { gte: from, lt: to } } })
+  res.json({ count })
+})
+
+integrationRouter.get('/people', async (_req, res) => {
+  const users = await db.user.findMany({ include: { department: { select: { name: true } } }, orderBy: { name: 'asc' } })
+  res.json({ people: users.map((u) => ({ name: u.name, email: u.email, role: u.role, title: u.title || null, department: u.department?.name || null })) })
+})
+
+const NoticeTaskSchema = z.object({
+  key: z.string().min(1).max(300),
+  title: z.string().min(1).max(200),
+  description: z.string().max(4000).optional(),
+  entityType: z.enum(['Sales Order', 'General']).default('General'),
+  entityId: z.string().min(1).max(160),
+  customer: z.string().max(200).optional(),
+  assignTo: z.string().email().optional(),
+  createdBy: z.string().email().optional(), // the Printshop person who pressed "Create task"
+  priority: z.enum(['Urgent', 'High', 'Medium', 'Low']).default('High'),
+  dueHours: z.number().min(0.5).max(168).default(24),
+  link: z.string().max(300).optional(),
+})
+
+integrationRouter.post('/task', async (req, res) => {
+  const p = NoticeTaskSchema.safeParse(req.body)
+  if (!p.success) return res.status(400).json({ error: p.error.issues[0]?.message || 'Invalid payload' })
+  const a = p.data
+  const include = { assignedUser: { select: { name: true, email: true } }, department: { select: { name: true } } }
+  // Once per notification: pressing twice, or two people at once, gets the same task back.
+  const marker = `${SOURCE}${JSON.stringify(a.key)}`
+  const existing = await db.task.findFirst({ where: { deletedAt: null, metadata: { contains: marker } }, include })
+  if (existing) return res.json({ task: linkOf(existing, Date.now()), existed: true })
+
+  const owner = a.assignTo ? await db.user.findUnique({ where: { email: a.assignTo.toLowerCase() } }) : null
+  if (a.assignTo && !owner) return res.status(400).json({ error: `${a.assignTo} has no account in Task Management` })
+  const creator = (a.createdBy && (await db.user.findUnique({ where: { email: a.createdBy.toLowerCase() } })))
+    || (await db.user.findUnique({ where: { email: (process.env.ADMIN_EMAIL || '').toLowerCase() } }))
+    || (await db.user.findFirst({ where: { role: 'ADMIN' } }))
+  const task = await withTaskNo((taskNo) => db.task.create({
+    data: {
+      taskNo, title: a.title, description: a.description || null,
+      entityType: a.entityType, entityId: a.entityId, taskType: 'Printshop Notification',
+      actionType: 'H', priority: a.priority, status: owner ? 'Assigned' : 'Pending',
+      assignedUserId: owner?.id || null, departmentId: owner?.departmentId || null,
+      createdById: creator.id, reviewerId: creator.id, requiresReview: false, performedByType: 'User',
+      dueAt: new Date(Date.now() + a.dueHours * 3600_000),
+      metadata: JSON.stringify({ sourceKey: a.key, customerName: a.customer || undefined, source: 'printshop-notifications', printshopLink: a.link || undefined }),
+    },
+    include,
+  }))
+  await db.activity.create({ data: { taskId: task.id, activityType: 'Created', newStatus: task.status, performedById: creator.id, notes: 'Created from a Printshop notification' } })
+  if (owner) {
+    await db.assignmentHistory.create({ data: { taskId: task.id, assignedUserId: owner.id, assignedById: creator.id, reason: 'From a Printshop notification' } })
+    await db.notification.create({ data: { userId: owner.id, taskId: task.id, type: 'System', message: `You were assigned ${task.taskNo}: ${task.title}` } }).catch(() => {})
+  }
+  res.status(201).json({ task: linkOf(task, Date.now()), existed: false })
+})

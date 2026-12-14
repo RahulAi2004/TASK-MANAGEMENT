@@ -6,6 +6,7 @@ import StatusBadge from './StatusBadge'
 import { CategoryChip, SlaChip } from './chips'
 import { taskMeta, taskCategory, elapsedMs, slaStatus, fmtDuration, fmtMinutes, fmtDate, fmtTime } from './taskMeta'
 import { t as tr } from '../../i18n'
+import { RowActions } from './EditTaskDialog'
 
 const th = 'px-1.5 py-2.5 text-left align-bottom text-[11px] font-medium leading-tight text-ink-secondary'
 const td = 'px-1.5 py-2.5 align-middle'
@@ -22,7 +23,7 @@ function TaskNo({ value }) {
   )
 }
 
-export default function TaskGrid({ tasks, now, selectedId, onOpen }) {
+export default function TaskGrid({ tasks, now, selectedId, onOpen, user, onEdit, onDelete }) {
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[900px] border-collapse">
@@ -93,7 +94,7 @@ export default function TaskGrid({ tasks, now, selectedId, onOpen }) {
                 <td className={td}>
                   <StatusBadge status={t.status} size="sm" />
                 </td>
-                <td className={td + ' pr-3 text-center'}>
+                <td className={td + ' whitespace-nowrap pr-3 text-center'}>
                   <button
                     onClick={(e) => {
                       e.stopPropagation()
@@ -106,6 +107,7 @@ export default function TaskGrid({ tasks, now, selectedId, onOpen }) {
                   >
                     {tr("Open")}
                   </button>
+                  <RowActions t={t} user={user} onEdit={onEdit} onDelete={onDelete} />
                 </td>
               </tr>
             )

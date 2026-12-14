@@ -22,6 +22,7 @@ import {
 import { api } from '../../data/api'
 import { useApi, useAuth, initials } from '../../auth/AuthContext'
 import { t as tr } from '../../i18n'
+import EditTaskDialog, { canEditTask, confirmDeleteTask } from './EditTaskDialog'
 
 const SLA_ICON = { Delayed: AlertCircle, Critical: Clock, Normal: CheckCircle2 }
 const MAX_AUDIO_BYTES = 10 * 1024 * 1024
@@ -70,13 +71,19 @@ const probeDuration = (src) =>
     a.src = src
   })
 
-export default function TaskDetailPanel({ taskId, onClose, onChanged }) {
+export default function TaskDetailPanel({ taskId, onClose, onChanged, onDeleted }) {
   const { user } = useAuth()
   const { data, loading, error, reload } = useApi(() => api.task(taskId), [taskId])
   const now = useNow(30_000)
   const t = data?.task
   const [err, setErr] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [editOpen, setEditOpen] = useState(false)
+  const removeTask = async () => {
+    setErr(null)
+    try { const r = await confirmDeleteTask(t); if (r) onDeleted ? onDeleted(r.taskNo || t.taskNo) : (onChanged?.(), onClose()) }
+    catch (e) { setErr(e.message) }
+  }
 
   const refresh = () => {
     reload()
@@ -634,12 +641,25 @@ export default function TaskDetailPanel({ taskId, onClose, onChanged }) {
         <div className="shrink-0 bg-surface pt-2 md:hidden"><div className="mx-auto h-1 w-10 rounded-full bg-border-strong" /></div>
         <div className="flex h-14 shrink-0 items-center justify-between border-b border-border bg-surface px-5">
           <h2 className="text-lg font-semibold text-ink"><span className="md:hidden">{tr("Task Details")}</span><span className="hidden md:inline">{tr("Task Detail")}</span></h2>
-          <button onClick={onClose} title={tr("Close")} className="focus-ring grid h-9 w-9 place-items-center rounded-control text-ink-secondary hover:bg-subtle">
-            <X size={20} />
-          </button>
+          <div className="flex items-center gap-1">
+            {canEditTask(t, user) && (
+              <button onClick={() => setEditOpen(true)} title={tr('Edit task')} className="focus-ring flex h-9 items-center gap-1.5 rounded-control px-2.5 text-[13px] font-medium text-ink-secondary hover:bg-subtle hover:text-accent">
+                <Pencil size={15} /> {tr('Edit')}
+              </button>
+            )}
+            {t && user.role === 'ADMIN' && (
+              <button onClick={removeTask} title={tr('Delete task')} aria-label={tr('Delete task')} className="focus-ring grid h-9 w-9 place-items-center rounded-control text-ink-secondary hover:bg-status-dangersoft hover:text-status-danger">
+                <Trash2 size={17} />
+              </button>
+            )}
+            <button onClick={onClose} title={tr("Close")} className="focus-ring grid h-9 w-9 place-items-center rounded-control text-ink-secondary hover:bg-subtle">
+              <X size={20} />
+            </button>
+          </div>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto">{body}</div>
       </aside>
+      {editOpen && t && <EditTaskDialog task={t} onClose={() => setEditOpen(false)} onSaved={() => refresh()} />}
     </>
   )
 }

@@ -187,6 +187,64 @@ export function fmtTime(iso) {
   return new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
 }
 
+// ── Alerts & SLA Monitor ─────────────────────────────────────────────────────
+// The monitor reads a task two ways at once: its SLA state (how bad) and its
+// stage (where the work stands). They are different questions about the same
+// row — a task can be "Started" and "Delayed", or "Yet to Start" and "Delayed",
+// because the clock runs either way.
+// This block is mirrored verbatim in the CRM's src/lib/taskMeta.js.
+
+/** Where the work stands: running, not begun, paused, or finished. */
+export function alertStage(t) {
+  if (['On Hold', 'Waiting'].includes(t?.status)) return 'Hold'
+  if (['Submitted', 'Completed', 'Rejected', 'Cancelled'].includes(t?.status)) return 'Done'
+  return t?.startedAt ? 'Started' : 'Yet to Start'
+}
+
+export const STAGE_STYLE = {
+  Started: { bg: '#E7F6EC', fg: '#1E7B34', icon: '\u25B6' },
+  'Yet to Start': { bg: '#EEF2F7', fg: '#475569', icon: '\u25F7' },
+  Hold: { bg: '#FFF1E0', fg: '#C25E00', icon: '\u23F8' },
+  Done: { bg: '#EAF2FF', fg: '#1A66E5', icon: '\u2713' },
+}
+
+/**
+ * The SLA threshold in ms — exactly the one `slaStatus` calls "Delayed" at.
+ * Deriving a second threshold here would let the table print "Exceeded by"
+ * zeros next to a row the same screen has already marked Delayed.
+ */
+export function slaTargetMs(t) {
+  if (t?.slaDelayedMinutes != null) return t.slaDelayedMinutes * 60_000
+  return t?.estimatedMinutes ? t.estimatedMinutes * 60_000 : null
+}
+
+/** How far past the threshold. No threshold set → null; still inside it → 0. */
+export function exceededMs(t, now = Date.now()) {
+  const target = slaTargetMs(t)
+  const el = elapsedMs(t, now)
+  if (target == null || el == null) return null
+  return Math.max(0, el - target)
+}
+
+/** HH:MM:SS — one shape for every duration on the monitor. (`fmtClock` below
+ *  is a different thing: MM:SS, for voice-note lengths.) */
+export function fmtSla(ms) {
+  if (ms == null) return '\u2014'
+  const s = Math.max(0, Math.round(ms / 1000))
+  const p = (n) => String(n).padStart(2, '0')
+  return `${p(Math.floor(s / 3600))}:${p(Math.floor(s / 60) % 60)}:${p(s % 60)}`
+}
+
+/**
+ * Who acknowledged the alert, and when. Kept on the task's own `metadata` —
+ * the same place as the current status and delay notes — so the CRM and
+ * Printshop monitors see the tick with no schema change and no sync step.
+ */
+export function ackOf(t) {
+  const a = taskMeta(t).ack
+  return a && a.at ? a : null
+}
+
 export function fmtClock(seconds) {
   if (seconds == null || !isFinite(seconds)) return '--:--'
   const s = Math.round(seconds)

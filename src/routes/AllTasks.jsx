@@ -14,6 +14,7 @@ import MobileTaskList from '../features/tasks/MobileTaskList'
 import MobileHome from '../features/tasks/MobileHome'
 import { SMART_LISTS, inSmartList, isOpenTask } from '../features/tasks/smartLists'
 import TaskDetailPanel from '../features/tasks/TaskDetailPanel'
+import EditTaskDialog, { confirmDeleteTask } from '../features/tasks/EditTaskDialog'
 import useNow from '../features/tasks/useNow'
 import { taskCategory, slaStatus, statusLabel, needsMyAction, SLA_STYLE } from '../features/tasks/taskMeta'
 import { useOptions } from '../data/useOptions'
@@ -258,6 +259,19 @@ export default function AllTasks() {
   }
   const openTask = (id) => setParams((p) => { p.set('task', id); return p })
   const closeTask = () => setParams((p) => { p.delete('task'); return p })
+  // ✎ / 🗑 on a row (owner, 16 Nov 2026: "task modify or delete karne ka option nahi hai").
+  const [editing, setEditing] = useState(null)
+  const [notice, setNotice] = useState(null)
+  const deleteTask = async (t) => {
+    setActionError(null)
+    try {
+      const r = await confirmDeleteTask(t)
+      if (!r) return
+      if (selectedId === t.id) closeTask()
+      setNotice(tr('{no} deleted.', { no: r.taskNo || t.taskNo }))
+      reloadAll()
+    } catch (e) { setActionError(e.message) }
+  }
   const openList = (key) => setParams({ list: key })
   const openGroup = (id) => {
     writeKey(LAST_GROUP_KEY, id)
@@ -285,7 +299,7 @@ export default function AllTasks() {
       hideMobileHeader
       hideMobileAdd={mobileHome}
       createInitial={groupId ? { groupId } : undefined}
-      aside={selectedId && <TaskDetailPanel key={selectedId} taskId={selectedId} onClose={closeTask} onChanged={reloadAll} />}
+      aside={selectedId && <TaskDetailPanel key={selectedId} taskId={selectedId} onClose={closeTask} onChanged={reloadAll} onDeleted={(no) => { closeTask(); setNotice(tr('{no} deleted.', { no })); reloadAll() }} />}
     >
       {mobileHome ? (
         <MobileHome
@@ -446,10 +460,10 @@ export default function AllTasks() {
                 {view === 'simple' ? (
                   <SimpleTaskTable
                     tasks={pageRows} now={now} user={user} selectedId={selectedId} onOpen={openTask} onAction={runAction} busyId={busyId}
-                    picked={picked} onPick={canBulk ? pick : undefined}
+                    picked={picked} onPick={canBulk ? pick : undefined} onEdit={setEditing} onDelete={deleteTask}
                   />
                 ) : (
-                  <TaskGrid tasks={pageRows} now={now} selectedId={selectedId} onOpen={openTask} />
+                  <TaskGrid tasks={pageRows} now={now} selectedId={selectedId} onOpen={openTask} user={user} onEdit={setEditing} onDelete={deleteTask} />
                 )}
               </div>
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-5 py-3 text-sm text-ink-secondary">
@@ -463,6 +477,13 @@ export default function AllTasks() {
           )}
         </section>
       </div>
+      {editing && <EditTaskDialog task={editing} onClose={() => setEditing(null)} onSaved={(t) => { setNotice(tr('{no} saved.', { no: t?.taskNo || editing.taskNo })); reloadAll() }} />}
+      {notice && (
+        <div role="status" className="fixed bottom-5 left-1/2 z-[70] flex -translate-x-1/2 items-center gap-3 rounded-control bg-ink px-4 py-2.5 text-sm text-white shadow-pop">
+          {notice}
+          <button onClick={() => setNotice(null)} className="text-white/70 hover:text-white" aria-label={tr('Close')}><X size={14} /></button>
+        </div>
+      )}
     </AppShell>
   )
 }

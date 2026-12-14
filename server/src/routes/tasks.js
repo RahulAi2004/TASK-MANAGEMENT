@@ -354,13 +354,23 @@ tasksRouter.post('/:id/transition', async (req, res) => {
 })
 
 // ── Edit due date / priority / group (used one-by-one and by bulk actions) ─────────
+// Edit (owner, 16 Nov 2026: "task modify karne ka option nahi hai"). Besides due date,
+// priority and group, the wording of a task can now be corrected after it was created:
+// title, instructions, the order/ref it belongs to, the customer and the target time.
+// Who did the work, its status and its history are NOT editable here — those move only
+// through assign / transition, so the audit trail stays true.
 const EditSchema = z
   .object({
     dueAt: z.string().datetime().nullable().optional(), // null clears the due date
     priority: z.enum(['Urgent', 'High', 'Medium', 'Low']).optional(),
     groupId: z.string().nullable().optional(), // null takes it out of its group
+    title: z.string().trim().min(1, 'Title cannot be empty').max(255).optional(),
+    description: z.string().max(4000).nullable().optional(),
+    entityId: z.string().trim().min(1, 'Order / Ref cannot be empty').max(120).optional(),
+    customerName: z.string().trim().max(160).nullable().optional(),
+    estimatedMinutes: z.number().int().positive().max(100000).nullable().optional(),
   })
-  .refine((d) => d.dueAt !== undefined || d.priority !== undefined || d.groupId !== undefined, 'Nothing to change')
+  .refine((d) => Object.values(d).some((v) => v !== undefined), 'Nothing to change')
 tasksRouter.patch('/:id', async (req, res) => {
   const p = EditSchema.safeParse(req.body)
   if (!p.success) return res.status(400).json({ error: p.error.issues[0]?.message || 'Invalid payload' })
@@ -386,8 +396,37 @@ tasksRouter.patch('/:id', async (req, res) => {
     data.groupId = p.data.groupId
     notes.push(group ? `Moved to group ${group.name}` : 'Removed from its group')
   }
+  const short = (v) => { const x = String(v ?? '').replace(/\s+/g, ' ').trim(); return x.length > 60 ? x.slice(0, 57) + '…' : x || '—' }
+  if (p.data.title !== undefined && p.data.title !== task.title) {
+    data.title = p.data.title
+    notes.push(`Title "${short(task.title)}" → "${short(p.data.title)}"`)
+  }
+  if (p.data.description !== undefined && (p.data.description || null) !== (task.description || null)) {
+    data.description = p.data.description || null
+    notes.push(data.description ? 'Instructions changed' : 'Instructions removed')
+  }
+  if (p.data.entityId !== undefined && p.data.entityId !== task.entityId) {
+    data.entityId = p.data.entityId
+    notes.push(`Order / Ref ${short(task.entityId)} → ${short(p.data.entityId)}`)
+  }
+  if (p.data.estimatedMinutes !== undefined && (p.data.estimatedMinutes ?? null) !== (task.estimatedMinutes ?? null)) {
+    data.estimatedMinutes = p.data.estimatedMinutes ?? null
+    notes.push(data.estimatedMinutes ? `Target time ${task.estimatedMinutes ?? '—'} → ${data.estimatedMinutes} min` : 'Target time removed')
+  }
+  if (p.data.customerName !== undefined) {
+    let meta = {}
+    try { meta = task.metadata ? JSON.parse(task.metadata) : {} } catch { meta = {} }
+    const before = meta.customerName || null
+    const after = p.data.customerName || null
+    if (before !== after) {
+      if (after) meta.customerName = after
+      else delete meta.customerName
+      data.metadata = JSON.stringify(meta)
+      notes.push(`Customer ${short(before)} → ${short(after)}`)
+    }
+  }
   const updated = await db.task.update({ where: { id: task.id }, data, include: listInclude })
-  if (notes.length) await db.activity.create({ data: { taskId: task.id, activityType: 'Edited', performedById: req.user.id, notes: notes.join(' · ') } })
+  if (notes.length) await db.activity.create({ data: { taskId: task.id, activityType: 'Edited', performedById: req.user.id, notes: notes.join(' · ').slice(0, 1900) } })
   res.json({ task: updated })
 })
 
@@ -557,6 +596,36 @@ tasksRouter.patch('/:id/notes', async (req, res) => {
 
   const updated = await db.task.update({ where: { id: task.id }, data: { metadata: JSON.stringify(meta) }, include: listInclude })
   await db.activity.create({ data: { taskId: task.id, activityType: p.data.delayReason ? 'DelayReported' : 'StatusNote', performedById: req.user.id, notes: notes.join(' · ') } })
+  res.json({ task: updated })
+})
+
+// ── Alert acknowledgement (Alerts & SLA Monitor) ─────────────────────────────
+// Kaam ki halat nahi badalti — sirf itna darj hota hai ke kis ne, kab dekha.
+// `metadata.ack` me rakha jata hai, usi tarah jaise currentStatus/delay, is
+// liye ye nishaan CRM aur PrintShop ke monitor me bhi bina kisi tabdeeli ke
+// nazar aata hai. `ack: false` bhejo to wapas bhi liya ja sakta hai.
+const AckSchema = z.object({ ack: z.boolean().optional() })
+tasksRouter.post('/:id/acknowledge', async (req, res) => {
+  const p = AckSchema.safeParse(req.body || {})
+  if (!p.success) return res.status(400).json({ error: p.error.issues[0]?.message || 'Invalid payload' })
+  const on = p.data.ack !== false
+  const task = await db.task.findFirst({ where: { id: req.params.id, ...visibilityWhere(req.user), deletedAt: null } })
+  if (!task) return res.status(404).json({ error: 'Task not found' })
+
+  let meta = {}
+  try { meta = JSON.parse(task.metadata || '{}') } catch { meta = {} }
+  if (on) meta.ack = { at: new Date().toISOString(), byId: req.user.id, byName: req.user.name }
+  else delete meta.ack
+
+  const updated = await db.task.update({ where: { id: task.id }, data: { metadata: JSON.stringify(meta) }, include: listInclude })
+  await db.activity.create({
+    data: {
+      taskId: task.id,
+      activityType: on ? 'AlertAcknowledged' : 'AlertAcknowledgementWithdrawn',
+      performedById: req.user.id,
+      notes: on ? 'Acknowledged the SLA alert' : 'Withdrew the SLA alert acknowledgement',
+    },
+  })
   res.json({ task: updated })
 })
 

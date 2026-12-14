@@ -2,6 +2,7 @@
 // what it is, who has it, when it's due, where it stands, and the one next step.
 // The full 14-column layout stays available as "Detailed" (TaskGrid).
 import { Flag, Play } from 'lucide-react'
+import { RowActions } from './EditTaskDialog'
 import StatusBadge from './StatusBadge'
 import { SlaChip } from './chips'
 import { initials } from '../../auth/AuthContext'
@@ -37,7 +38,7 @@ function NextStep({ t, user, onOpen, onAction, busy }) {
 }
 
 // `picked` / `onPick` enable the bulk-action checkboxes (shown only to people who can edit tasks).
-export default function SimpleTaskTable({ tasks, now, user, selectedId, onOpen, onAction, busyId, picked, onPick }) {
+export default function SimpleTaskTable({ tasks, now, user, selectedId, onOpen, onAction, busyId, picked, onPick, onEdit, onDelete }) {
   const selectable = Boolean(onPick)
   const allPicked = selectable && tasks.length > 0 && tasks.every((t) => picked.has(t.id))
   const th = 'px-3 py-2.5 text-left text-[12px] font-semibold text-ink-secondary'
@@ -122,7 +123,10 @@ export default function SimpleTaskTable({ tasks, now, user, selectedId, onOpen, 
                 </td>
                 <td className="px-3 py-3"><SlaChip status={slaStatus(t, now)} /></td>
                 <td className="py-3 pl-3 pr-5 text-right">
-                  <NextStep t={t} user={user} onOpen={onOpen} onAction={onAction} busy={busyId === t.id} />
+                  <span className="inline-flex items-center gap-1">
+                    <NextStep t={t} user={user} onOpen={onOpen} onAction={onAction} busy={busyId === t.id} />
+                    <RowActions t={t} user={user} onEdit={onEdit} onDelete={onDelete} />
+                  </span>
                 </td>
               </tr>
             )

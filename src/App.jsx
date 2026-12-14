@@ -31,6 +31,7 @@ class ErrBoundary extends Component {
 import Login from './routes/Login'
 import Dashboard from './routes/Dashboard'
 import AllTasks from './routes/AllTasks'
+import Alerts from './routes/Alerts'
 import Workload from './routes/Workload'
 import SalesDashboard from './routes/SalesDashboard'
 import Approvals from './routes/Approvals'
@@ -75,6 +76,7 @@ function RoleRoutes() {
       <Route path="/task/:id" element={<TaskWorkView />} />
       {/* Task Management — all roles (admin's home); the page limits non-admins to their own tasks */}
       <Route path="/all-tasks" element={<AllTasks />} />
+      <Route path="/alerts" element={<Alerts />} />
 
       {user.role === 'ADMIN' && (
         <>
